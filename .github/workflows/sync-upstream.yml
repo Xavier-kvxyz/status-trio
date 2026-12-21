@@ -1,0 +1,55 @@
+name: Scheduled Sync
+
+on:
+  schedule:
+    - cron: '0 0 * * *' # 每天北京时间 08:00
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync_latest_from_upstream:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout target repo
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Sync from Upstream
+        env:
+          UPSTREAM_REPO: https://github.com/lingyired/status-trio.git
+        run: |
+          set -e
+
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+
+          git remote remove upstream 2>/dev/null || true
+          git remote add upstream "$UPSTREAM_REPO"
+
+          # 自动识别上游默认分支
+          DEFAULT_BRANCH=$(git ls-remote --symref upstream HEAD |
+            awk '/^ref:/ {sub(/^refs\/heads\//, "", $2); print $2}')
+
+          if [ -z "$DEFAULT_BRANCH" ]; then
+            echo "无法识别上游默认分支，请检查仓库地址"
+            exit 1
+          fi
+
+          echo "上游默认分支: $DEFAULT_BRANCH"
+
+          # 获取上游最新代码
+          git fetch upstream "$DEFAULT_BRANCH"
+
+          # 合并上游更新
+          if ! git merge --no-edit FETCH_HEAD -m "Auto-merge upstream changes"; then
+            echo "检测到代码冲突，请手动解决"
+            git merge --abort || true
+            exit 1
+          fi
+
+          # 推送到当前目标分支
+          git push origin "HEAD:${GITHUB_REF#refs/heads/}"
